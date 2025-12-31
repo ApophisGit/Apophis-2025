@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2025 光影回忆 - V26.0</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Long+Cang&family=Noto+Serif+SC:wght@300;700&family=ZCOOL+XiaoWei&family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
+
+    <style>
+        :root { --font-main: "Microsoft YaHei", sans-serif; }
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-drag: none; }
+        body { font-family: var(--font-main); background: #000; color: white; overflow: hidden; margin: 0; }
+
+        .font-normal { font-family: "Microsoft YaHei", sans-serif; }
+        .font-serif { font-family: "Noto Serif SC", serif; }
+        .font-brush { font-family: "Ma Shan Zheng", cursive; }
+        .font-hand { font-family: "Long Cang", cursive; }
+        .font-art { font-family: "ZCOOL XiaoWei", serif; }
+
+        /* === 隐形的原生播放器 (V26核心) === */
+        /* 我们保留它的 controls 属性让浏览器觉得它很重要 */
+        /* 但是用 CSS 把它变成透明的一个小点 */
+        #bgm-player {
+            position: fixed;
+            bottom: 0; left: 0;
+            width: 1px; height: 1px;
+            opacity: 0.01; /* 几乎透明，但存在 */
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        /* === 右上角控制按钮 === */
+        #music-control {
+            position: fixed; top: 20px; right: 20px; 
+            width: 44px; height: 44px;
+            background: rgba(0, 0, 0, 0.6); 
+            border: 2px solid rgba(255, 255, 255, 0.8); 
+            border-radius: 50%;
+            display: none; /* 初始隐藏，有音乐才显示 */
+            justify-content: center; align-items: center; 
+            z-index: 20000;
+            cursor: pointer; font-size: 22px; 
+            backdrop-filter: blur(4px);
+            box-shadow: 0 0 15px rgba(0,0,0,0.8);
+            pointer-events: auto;
+        }
+
+        .music-playing { animation: rotate 4s linear infinite; }
+        .music-paused { animation: none; position: relative; }
+        .music-paused::after {
+            content: ''; position: absolute;
+            top: 50%; left: 50%; width: 70%; height: 2px;
+            background-color: #ff3b30;
+            transform: translate(-50%, -50%) rotate(45deg);
+            box-shadow: 0 0 2px black;
+        }
+        @keyframes rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        /* 容器 */
+        #gallery-container { height: 100vh; width: 100vw; overflow-y: scroll; scroll-snap-type: y mandatory; scroll-behavior: smooth; }
+        .slide { height: 100vh; width: 100vw; scroll-snap-align: start; position: relative; overflow: hidden; background: #111; border-bottom: 1px solid #222; }
+        .normal-stage { width: 100%; height: 100%; position: relative; overflow: hidden; display: flex; justify-content: center; align-items: center; }
+        .blur-bg {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-size: cover; background-position: center;
+            background-image: linear-gradient(135deg, #1a1a1a 0%, #0d0d0d 100%);
+            filter: blur(8px) brightness(0.6); z-index: 1; pointer-events: none;
+            transition: background-image 0.5s ease;
+        }
+        
+        .img-wrapper { position: relative; z-index: 2; display: inline-block; transform-origin: center center; will-change: transform; cursor: grab; pointer-events: auto; }
+        .main-img { max-width: 100vw; max-height: 100vh; box-shadow: 0 10px 30px rgba(0,0,0,0.5); object-fit: contain; display: block; pointer-events: auto; }
+
+        .panorama-stage { position: relative; width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; cursor: grab; }
+        .panorama-content { position: absolute; left: 0; display: flex; width: max-content; height: 100%; will-change: transform; transform-origin: left center; }
+        .panorama-img { height: 100%; width: auto; display: block; pointer-events: none; }
+
+        .floating-text {
+            position: absolute; white-space: nowrap; cursor: move; padding: 10px; z-index: 100; 
+            text-align: left; border: 1px dashed transparent; text-shadow: 0 2px 4px rgba(0,0,0,0.9); min-width: 50px;
+        }
+        .floating-text.selected { border: 1px dashed #007AFF; background: rgba(0,0,0,0.4); border-radius: 4px; }
+        .text-centered { text-align: center; transform: translate(-50%, -50%); }
+
+        /* 游览模式 */
+        body.view-mode .img-wrapper, body.view-mode .main-img, body.view-mode .panorama-stage, body.view-mode .floating-text {
+            cursor: default !important; pointer-events: none !important; border: none !important; background: none !important;
+        }
+        body.view-mode .floating-text { opacity: 0; transition: opacity 1s ease 0.5s; }
+        body.view-mode .floating-text.in-view { opacity: 1; }
+
+        /* UI */
+        #admin-panel { position: fixed; bottom: 20px; right: 20px; background: rgba(20,20,20,0.95); color: #fff; padding: 15px; border-radius: 12px; width: 300px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+        #text-editor { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #333; padding: 10px 20px; border-radius: 50px; display: none; align-items: center; gap: 10px; z-index: 10000; white-space: nowrap; }
+        #music-list { margin-top: 5px; max-height: 80px; overflow-y: auto; background: rgba(255,255,255,0.1); padding: 5px; border-radius: 4px; }
+        .music-item { font-size: 11px; padding: 2px; border-bottom: 1px solid #444; display: flex; justify-content: space-between; }
+        button { cursor: pointer; border: none; padding: 8px 12px; border-radius: 6px; font-weight: bold; color:white; }
+        .btn-blue { background: #007AFF; } .btn-purple { background: #5856D6; } .btn-green { background: #34C759; } .btn-red { background: #FF3B30; } .btn-orange { background: #FF9500; }
+        input, select { background: #555; border:none; color:white; padding:5px; border-radius:4px; }
+        .delete-btn { position: absolute; top: 20px; right: 20px; z-index: 200; display: none; }
+        .slide:hover .delete-btn { display: block; }
+
+        /* 启动遮罩 */
+        #start-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95); z-index: 30000;
+            display: none; justify-content: center; align-items: center; flex-direction: column; color: white;
+            pointer-events: auto;
+        }
+        .start-btn {
+            padding: 15px 40px; font-size: 18px; border: 1px solid white; border-radius: 50px;
+            background: transparent; color: white; margin-top: 20px; cursor: pointer; animation: pulse 2s infinite; pointer-events: auto;
+        }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+    </style>
+</head>
+<body>
+    
+    <audio id="bgm-player" controls loop></audio>
+    <div id="music-control">🎵</div>
+
+    <div id="start-overlay">
+        <h1 class="font-serif" style="font-size: 32px; margin-bottom: 10px;">2025 光影回忆</h1>
+        <p style="opacity:0.7; font-size: 14px;">点击按钮开启视听之旅</p>
+        <button class="start-btn" id="start-btn-el">开启旅程</button>
+    </div>
+
+    <div id="gallery-container">
+        <div class="slide normal-slide">
+            <div class="normal-stage">
+                <div class="blur-bg"></div>
+                <div class="img-wrapper" data-x="0" data-y="0" data-scale="1" style="transform: translate(0px, 0px) scale(1);">
+                    <img class="main-img" style="display:none;">
+                    <div class="floating-text font-brush text-centered" style="top:50%; left:50%; font-size:60px; color:#ffffff;">光影 · 2025</div>
+                    <div class="floating-text font-normal text-centered" style="top:60%; left:50%; font-size:16px; color:#aaa;">(双击编辑文字 / 拖拽移动)</div>
+                </div>
+                <button class="btn-blue" style="position:absolute; bottom:80px; left:50%; transform:translate(-50%); z-index:999; padding: 12px 24px;" onclick="uploadNormal(this)">📷 更换背景封面</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="text-editor">
+        <select id="te-font" onchange="updateText('fontFamily', this.value)">
+            <option value="font-normal">黑体</option> <option value="font-serif">宋体</option> <option value="font-brush">毛笔</option> <option value="font-hand">手写</option> <option value="font-art">艺术</option>
+        </select>
+        <input type="color" id="te-color" onchange="updateText('color', this.value)">
+        <input type="number" id="te-size" value="24" style="width:50px" onchange="updateText('fontSize', this.value+'px')">
+        <button class="btn-orange" onclick="toggleCenterAlign()">⬌ 居中</button>
+        <button class="btn-red" onclick="deleteText()">删除</button>
+        <button class="btn-blue" onclick="closeEditor()">完成</button>
+    </div>
+
+    <div id="admin-panel">
+        <div style="display:flex; justify-content:space-between;"><strong>V26.0 完美融合版</strong></div>
+        <div style="display:flex; gap:5px;">
+            <button class="btn-blue" style="flex:1" onclick="addNormalSlide()">+ 普通页</button>
+            <button class="btn-purple" style="flex:1" onclick="addPanoSlide()">+ 长图页</button>
+        </div>
+        <button class="btn-blue" onclick="addText()">📍 添加跟随文字</button>
+        <hr style="border:0; border-top:1px solid #444; margin:5px 0;">
+        <button class="btn-orange" onclick="uploadMusic()">🎵 上传音乐</button>
+        <div id="music-list"></div>
+        <button class="btn-green" style="margin-top:5px;" onclick="exportSite()">💾 生成最终H5</button>
+    </div>
+
+    <input type="file" id="file-input" hidden>
+
+    <script>
+        const container = document.getElementById('gallery-container');
+        const fileInput = document.getElementById('file-input');
+        const bgmPlayer = document.getElementById('bgm-player');
+        const musicBtn = document.getElementById('music-control');
+        
+        let currentCallback = null;
+        let activeText = null;
+        let playlist = [];
+
+        // 音乐 UI 联动
+        bgmPlayer.onplay = () => updateMusicUI(true);
+        bgmPlayer.onpause = () => updateMusicUI(false);
+
+        // 音乐交互：点击右上角按钮
+        musicBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            if (bgmPlayer.paused) {
+                bgmPlayer.play();
+            } else {
+                bgmPlayer.pause();
+            }
+        });
+
+        function updateMusicUI(playing) {
+            if (playing) { 
+                musicBtn.classList.remove('music-paused'); 
+                musicBtn.classList.add('music-playing'); 
+            } else { 
+                musicBtn.classList.remove('music-playing'); 
+                musicBtn.classList.add('music-paused'); 
+            }
+        }
+
+        // 交互系统
+        let isDown = false, startX, startY, activeContent, activeType, initialVals = {};
+        document.addEventListener('mousedown', (e) => {
+            if(document.body.classList.contains('view-mode')) return;
+            if (e.target.classList.contains('floating-text')) {
+                isDown = true; activeType = 'text'; activeContent = e.target;
+                startX = e.clientX; startY = e.clientY;
+                initialVals = { left: activeContent.offsetLeft, top: activeContent.offsetTop };
+                selectText(e.target); e.stopPropagation(); return;
+            }
+            const imgWrapper = e.target.closest('.img-wrapper');
+            if(imgWrapper) {
+                isDown = true; activeType = 'normal'; activeContent = imgWrapper;
+                startX = e.clientX; startY = e.clientY;
+                initialVals = { x: parseFloat(activeContent.dataset.x) || 0, y: parseFloat(activeContent.dataset.y) || 0 };
+                activeContent.style.cursor = 'grabbing'; e.preventDefault(); return;
+            }
+            const panoStage = e.target.closest('.panorama-stage');
+            if (panoStage) {
+                isDown = true; activeType = 'pano'; activeContent = panoStage.querySelector('.panorama-content');
+                startX = e.pageX;
+                const matrix = new WebKitCSSMatrix(window.getComputedStyle(activeContent).transform);
+                initialVals = { trans: matrix.m41 };
+                panoStage.style.cursor = 'grabbing'; e.preventDefault();
+            }
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!isDown || !activeContent) return;
+            e.preventDefault();
+            if (activeType === 'text') {
+                activeContent.style.left = (initialVals.left + e.clientX - startX) + 'px';
+                activeContent.style.top = (initialVals.top + e.clientY - startY) + 'px';
+            } else if (activeType === 'normal') {
+                const newX = initialVals.x + e.clientX - startX;
+                const newY = initialVals.y + e.clientY - startY;
+                const scale = parseFloat(activeContent.dataset.scale) || 1;
+                activeContent.style.transform = `translate(${newX}px, ${newY}px) scale(${scale})`;
+                activeContent.dataset.x = newX; activeContent.dataset.y = newY;
+            } else if (activeType === 'pano') {
+                const walk = e.pageX - startX; let trans = initialVals.trans + walk;
+                const minTrans = container.clientWidth - activeContent.scrollWidth;
+                if(trans > 0) trans = 0; if(trans < minTrans) trans = minTrans;
+                activeContent.style.transform = `translateX(${trans}px)`;
+            }
+        });
+        document.addEventListener('wheel', (e) => {
+            if(document.body.classList.contains('view-mode')) return;
+            const imgWrapper = e.target.closest('.img-wrapper');
+            if(imgWrapper) {
+                e.preventDefault();
+                let scale = parseFloat(imgWrapper.dataset.scale) || 1;
+                let x = parseFloat(imgWrapper.dataset.x) || 0;
+                let y = parseFloat(imgWrapper.dataset.y) || 0;
+                if (e.deltaY < 0) scale += 0.05; else scale = Math.max(0.1, scale - 0.05);
+                imgWrapper.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+                imgWrapper.dataset.scale = scale;
+            }
+        }, { passive: false });
+        document.addEventListener('mouseup', () => { isDown = false; activeContent = null; activeType = null; });
+
+        // 功能函数
+        function addNormalSlide() {
+            const div = document.createElement('div'); div.className = 'slide normal-slide';
+            div.innerHTML = `<div class="normal-stage"><div class="blur-bg"></div><div class="img-wrapper" data-x="0" data-y="0" data-scale="1" style="transform: translate(0px, 0px) scale(1);"><img class="main-img" style="display:none;"></div><button class="btn-blue" style="position:absolute; bottom:50px; z-index:10;" onclick="uploadNormal(this)">📷 上传照片</button><button class="btn-red delete-btn" onclick="this.closest('.slide').remove()">删除</button></div>`;
+            container.appendChild(div); div.scrollIntoView({behavior:'smooth'});
+        }
+        function uploadNormal(btn) {
+            fileInput.accept = "image/*";
+            currentCallback = (src) => {
+                const stage = btn.closest('.normal-stage');
+                stage.querySelector('.blur-bg').style.backgroundImage = `url('${src}')`;
+                const img = stage.querySelector('.main-img'); img.src = src; img.style.display = 'block';
+                if(!stage.closest('.slide').isEqualNode(container.firstElementChild)) btn.style.display = 'none'; else btn.innerText = '📷 更换图片';
+            }; fileInput.click();
+        }
+        function addPanoSlide() {
+            fileInput.accept = "image/*";
+            currentCallback = (src) => {
+                const div = document.createElement('div'); div.className = 'slide panorama-slide';
+                div.innerHTML = `<div class="panorama-stage"><div class="panorama-content"><img src="${src}" class="panorama-img"></div></div><button class="btn-red delete-btn" onclick="this.closest('.slide').remove()">删除</button>`;
+                container.appendChild(div); div.scrollIntoView({behavior:'smooth'});
+            }; fileInput.click();
+        }
+        function addText() {
+            const slides = document.querySelectorAll('.slide'); let target = slides[slides.length-1];
+            let wrapper = target.querySelector('.img-wrapper') || target.querySelector('.panorama-content');
+            if(!wrapper) return alert("请先上传图片");
+            const el = document.createElement('div'); el.className = 'floating-text font-normal'; el.innerText = "双击编辑"; el.contentEditable = true;
+            el.style.left = '50%'; el.style.top = '50%'; el.style.fontSize = '24px'; el.style.color = '#ffffff';
+            el.onmousedown = (e) => { if(e.target!==document.activeElement) selectText(e.target); };
+            wrapper.appendChild(el); selectText(el);
+        }
+        function selectText(el) { if(activeText) activeText.classList.remove('selected'); activeText = el; activeText.classList.add('selected'); document.getElementById('text-editor').style.display = 'flex'; }
+        function updateText(p, v) { if(!activeText) return; if(p === 'fontFamily') activeText.className = activeText.className.replace(/font-[\w-]+/g, '').trim() + ' ' + val; else activeText.style[p] = v; }
+        function toggleCenterAlign() { if(!activeText) return; activeText.classList.toggle('text-centered'); }
+        function deleteText() { if(activeText) activeText.remove(); closeEditor(); }
+        function closeEditor() { if(activeText) activeText.classList.remove('selected'); activeText = null; document.getElementById('text-editor').style.display = 'none'; }
+        
+        function uploadMusic() {
+            if(playlist.length >= 1) if(!confirm("已有音乐，是否覆盖？")) return;
+            fileInput.accept = "audio/mp3,audio/wav,audio/m4a";
+            currentCallback = (data) => { 
+                playlist = [data]; 
+                document.getElementById('music-list').innerHTML = '<div style="color:#0f0;">✅ 已加载音乐 (1首)</div>';
+                // 立即试听
+                bgmPlayer.src = data; 
+                bgmPlayer.play().then(() => {
+                    musicBtn.style.display = 'flex';
+                }).catch(e => alert("试听失败"));
+            }; 
+            fileInput.click();
+        }
+        fileInput.addEventListener('change', (e) => { const f = e.target.files[0]; if(f && currentCallback) { const r = new FileReader(); r.onload = (evt) => currentCallback(evt.target.result); r.readAsDataURL(f); } fileInput.value = ''; });
+
+        // === 导出逻辑 (V26: 恢复 V23 的硬写入逻辑) ===
+        function exportSite() {
+            if (playlist.length === 0) {
+                if(!confirm("⚠️ 警告：您还没有上传音乐。确定要生成吗？")) return;
+            }
+
+            closeEditor();
+            const clone = document.documentElement.cloneNode(true);
+            ['#admin-panel', '#text-editor', '.delete-btn'].forEach(s => clone.querySelectorAll(s).forEach(e => e.remove()));
+            clone.querySelectorAll('button[onclick^="upload"]').forEach(e => e.remove());
+            clone.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
+            clone.querySelectorAll('.panorama-content').forEach(el => el.style.transform = 'translateX(0)');
+
+            // 1. 处理音乐播放器：把数据写入src (V23 核心逻辑)
+            const exportedPlayer = clone.querySelector('#bgm-player');
+            const exportedMusicBtn = clone.querySelector('#music-control');
+            
+            if(playlist.length > 0) {
+                // 将音乐数据直接写入标签，这样浏览器加载时就有了，不用等JS
+                exportedPlayer.src = playlist[0]; 
+                exportedMusicBtn.style.display = 'none'; // 先隐藏，等点击开启
+            } else {
+                exportedPlayer.remove();
+                exportedMusicBtn.remove();
+            }
+            
+            // 2. 遮罩层
+            const exportedOverlay = clone.querySelector('#start-overlay');
+            if(exportedOverlay) {
+                exportedOverlay.style.display = 'flex';
+                const btn = exportedOverlay.querySelector('button');
+                // 简单粗暴的 onclick
+                btn.setAttribute('onclick', "document.getElementById('start-overlay').style.display='none'; var audio=document.getElementById('bgm-player'); if(audio){ audio.play(); document.getElementById('music-control').style.display='flex'; }");
+            }
+
+            const scriptContent = `
+                document.body.classList.add('view-mode');
+                
+                // 绑定音乐按钮
+                const audio = document.getElementById('bgm-player');
+                const musicBtn = document.getElementById('music-control');
+                
+                if(audio && musicBtn) {
+                    // UI 同步
+                    audio.onplay = () => {
+                        musicBtn.classList.remove('music-paused');
+                        musicBtn.classList.add('music-playing');
+                    };
+                    audio.onpause = () => {
+                        musicBtn.classList.remove('music-playing');
+                        musicBtn.classList.add('music-paused');
+                    };
+                    
+                    // 点击控制
+                    musicBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        if(audio.paused) audio.play(); else audio.pause();
+                    };
+                }
+
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        if(entry.isIntersecting) {
+                            entry.target.querySelectorAll('.floating-text').forEach(t => t.classList.add('in-view'));
+                            const content = entry.target.querySelector('.panorama-content');
+                            const img = entry.target.querySelector('.panorama-img');
+                            if(content && img) {
+                                const runAnim = () => {
+                                    const overflow = content.scrollWidth - window.innerWidth;
+                                    if(overflow > 10) {
+                                        const animName = 'scroll-' + Math.floor(Math.random() * 10000);
+                                        const styleSheet = document.createElement("style");
+                                        styleSheet.innerHTML = \`@keyframes \${animName} { 0% { transform: translateX(0); } 100% { transform: translateX(\${-overflow}px); } }\`;
+                                        document.head.appendChild(styleSheet);
+                                        content.style.animation = \`\${animName} \${overflow / 30}s linear infinite alternate\`;
+                                    } else {
+                                        content.parentElement.style.justifyContent = 'center';
+                                    }
+                                };
+                                if(img.complete) runAnim(); else img.onload = runAnim;
+                            }
+                        } else {
+                            entry.target.querySelectorAll('.floating-text').forEach(t => t.classList.remove('in-view'));
+                            const content = entry.target.querySelector('.panorama-content');
+                            if(content) content.style.animation = 'none';
+                        }
+                    });
+                }, { threshold: 0.1 });
+
+                document.querySelectorAll('.slide').forEach(s => observer.observe(s));
+            `;
+
+            const html = clone.outerHTML.replace('</body>', `<script>${scriptContent}<\/script></body>`);
+            const blob = new Blob([html], {type:'text/html'});
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = '2025_Final_V26.html';
+            link.click();
+            alert("生成成功！\n\n此次使用了 V23 的直连播放技术，应该100%有声音。");
+        }
+    </script>
+</body>
+</html>
